@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Block Puzzle Maker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .disabled-pattern {
+      background-image: repeating-linear-gradient(45deg, #334155 25%, transparent 25%, transparent 75%, #334155 75%, #334155), repeating-linear-gradient(45deg, #334155 25%, #1e293b 25%, #1e293b 75%, #334155 75%, #334155);
+      background-position: 0 0, 4px 4px;
+      background-size: 8px 8px;
+    }
+    
+    .block-grid {
+      display: grid;
+    }
+    .block-cell {
+      border: 1px solid rgba(255,255,255,0.2);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans overflow-hidden select-none">
+
+  <!-- Global Notification Toast -->
+  <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-800 text-white px-6 py-3 rounded-full shadow-xl flex items-center gap-2 transition-all duration-300 opacity-0 -translate-y-4 pointer-events-none">
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-blue-400"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+    <span id="toast-msg" class="font-medium text-sm"></span>
+  </div>
+
+  <div class="max-w-6xl w-full bg-white rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] overflow-hidden flex flex-col border border-slate-100 h-[740px]">
+    
+    <!-- Header Tabs -->
+    <div class="flex bg-slate-100/50 border-b border-slate-200">
+      <button id="tab-play" class="flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors bg-white text-indigo-600 border-b-2 border-indigo-600">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Play Mode
+      </button>
+      <button id="tab-edit" class="flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-100">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg> Edit Level
+      </button>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="flex flex-1 overflow-hidden">
+      
+      <!-- Left Panel: Inventory -->
+      <div class="w-80 bg-slate-50 border-r border-slate-200 flex flex-col z-10 shadow-[4px_0_24px_rgba(0,0,0,0.02)]">
+        <div class="p-5 border-b border-slate-200">
+          <h2 class="font-bold text-slate-800 flex items-center gap-2">Inventory</h2>
+          <p id="inventory-desc" class="text-xs text-slate-500 mt-1">Available blocks. Placed blocks are removed from here.</p>
+        </div>
+        <div class="p-5 flex-1 overflow-y-auto overflow-x-hidden content-start touch-none">
+          <div id="inventory-container" class="flex flex-wrap gap-4 items-center justify-start">
+            <!-- Blocks injected here via JS -->
+          </div>
+        </div>
+        
+        <!-- Help text -->
+        <div class="p-4 bg-slate-100/50 text-xs text-slate-500 flex flex-col gap-2 border-t border-slate-200">
+          <div class="flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg> Left Click & Drag to move</div>
+          <div class="flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg> Right Click (or Space) while dragging to rotate</div>
+          <div class="flex items-center gap-2"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><path d="M5 12h14"/><path d="m9 8-4 4 4 4"/><path d="m15 8 4 4-4 4"/></svg> Middle Click (or C) while dragging to squash/compress</div>
+        </div>
+      </div>
+
+      <!-- Right Panel: Grid & Controls -->
+      <div class="flex-1 flex flex-col bg-white relative">
+        
+        <!-- Success Overlay -->
+        <div id="success-overlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-sm z-30 flex-col items-center justify-center transition-opacity duration-300 opacity-0">
+          <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-green-500 mb-4"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+          <h2 class="text-3xl font-bold text-slate-800 mb-2">Level Solved!</h2>
+          <p class="text-slate-500 mb-6">You successfully filled all playable areas.</p>
+          <button id="btn-play-again" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium shadow-md transition-colors flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg> Play Again
+          </button>
+        </div>
+
+        <div class="flex-1 flex items-center justify-center p-8 bg-slate-50/50">
+          <!-- Switched p-2 to p-[8px] to strictly lock the offset distance -->
+          <div id="grid-container" class="relative p-[8px] bg-slate-300 rounded-lg shadow-inner w-fit select-none touch-none">
+            <div id="grid-cells" class="grid gap-0">
+              <!-- Grid cells injected via JS -->
+            </div>
+
+            <!-- Snap Ghost Indicator -->
+            <div id="ghost-indicator" class="hidden absolute border-2 pointer-events-none transition-all duration-75 ease-out z-10"></div>
+
+            <!-- Placed Blocks Container -->
+            <div id="grid-blocks-container" class="absolute inset-0 pointer-events-none">
+              <!-- Grid Blocks injected via JS. pointer-events-none on container, auto on children -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Controls Area -->
+        <div class="h-28 border-t border-slate-200 bg-white p-4 px-6 flex items-center justify-between gap-4">
+          
+          <!-- Play Controls -->
+          <div id="controls-play" class="flex-1 flex gap-4 items-center justify-between w-full">
+            <div class="flex-1 flex gap-2">
+              <input type="text" id="import-input" placeholder="Paste level code here..." class="flex-1 px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-mono text-slate-600">
+              <button id="btn-load" class="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium transition-colors whitespace-nowrap">Load Level</button>
+            </div>
+            <div class="w-px h-10 bg-slate-200"></div>
+            <button id="btn-reset-play" class="px-4 py-2 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded-lg flex items-center gap-2 text-sm font-medium transition-colors whitespace-nowrap">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg> Reset Level
+            </button>
+          </div>
+
+          <!-- Edit Controls -->
+          <div id="controls-edit" class="hidden flex-1 flex gap-4 items-center justify-between w-full">
+            <button id="btn-generate" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium shadow-sm transition-colors flex items-center gap-2 whitespace-nowrap">
+               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg> Generate Level Code
+            </button>
+            
+            <div id="export-container" class="hidden flex-1 flex items-center gap-2">
+              <input type="text" id="export-input" readonly class="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-500 overflow-hidden text-ellipsis">
+              <button id="btn-copy" class="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors border border-slate-200" title="Copy to clipboard">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              </button>
+            </div>
+
+            <div class="w-px h-10 bg-slate-200 ml-auto"></div>
+            <button id="btn-reset-edit" class="px-4 py-2.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg flex items-center gap-2 text-sm font-medium transition-colors whitespace-nowrap">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg> Clear Grid
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Right Panel: Block Configuration (Edit Mode Only) -->
+      <div id="edit-sidebar" class="hidden w-80 bg-slate-50 border-l border-slate-200 flex-col z-10 shadow-[-4px_0_24px_rgba(0,0,0,0.02)]">
+        <div class="p-5 border-b border-slate-200">
+          <h2 class="font-bold text-slate-800 flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-indigo-600"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+            Starting Shapes
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">Set the uncompressed shape these blocks will have in the player's inventory.</p>
+        </div>
+        <div id="edit-sidebar-list" class="p-4 flex-1 overflow-y-auto content-start flex flex-col gap-3">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Floating Dragged Element Layer -->
+  <div id="floating-layer" class="fixed inset-0 pointer-events-none z-[9999]"></div>
+
+  <script>
+    // Constants
+    const CELL_SIZE = 36;
+    const GRID_SIZE = 10;
+    const DEMO_LEVEL_CODE = "0000000000011100000000011110000000000000000111000000011100000001110000000000000000000000000000000000|3x1:3:1,2x2:2:2,3x3:3:3";
+
+    const BASE_BLOCKS = [
+      { baseType: '1x1', w: 1, h: 1, color: 'bg-rose-500' },
+      { baseType: '2x1', w: 2, h: 1, color: 'bg-orange-500' },
+      { baseType: '3x1', w: 3, h: 1, color: 'bg-amber-400' },
+      { baseType: '4x1', w: 4, h: 1, color: 'bg-emerald-500' },
+      { baseType: '5x1', w: 5, h: 1, color: 'bg-pink-500' },
+      { baseType: '2x2', w: 2, h: 2, color: 'bg-cyan-500' },
+      { baseType: '3x2', w: 3, h: 2, color: 'bg-blue-500' },
+      { baseType: '4x2', w: 4, h: 2, color: 'bg-teal-500' },
+      { baseType: '3x3', w: 3, h: 3, color: 'bg-violet-500' },
+    ];
+
+    // State
+    const state = {
+      activeTab: 'play',
+      playBlocks: [],
+      playInventory: [],
+      playInitialInventory: [],
+      playDisabledCells: new Set(),
+      editBlocks: [],
+      draggedBlock: null,
+      mousePos: { x: 0, y: 0 },
+      snapPos: { x: null, y: null },
+      isSolved: false
+    };
+
+    // DOM Elements
+    const els = {
+      tabPlay: document.getElementById('tab-play'),
+      tabEdit: document.getElementById('tab-edit'),
+      invContainer: document.getElementById('inventory-container'),
+      invDesc: document.getElementById('inventory-desc'),
+      gridContainer: document.getElementById('grid-container'),
+      gridCells: document.getElementById('grid-cells'),
+      gridBlocks: document.getElementById('grid-blocks-container'),
+      ghost: document.getElementById('ghost-indicator'),
+      controlsPlay: document.getElementById('controls-play'),
+      controlsEdit: document.getElementById('controls-edit'),
+      exportContainer: document.getElementById('export-container'),
+      exportInput: document.getElementById('export-input'),
+      importInput: document.getElementById('import-input'),
+      floatingLayer: document.getElementById('floating-layer'),
+      toast: document.getElementById('toast'),
+      toastMsg: document.getElementById('toast-msg'),
+      overlay: document.getElementById('success-overlay'),
+      editSidebar: document.getElementById('edit-sidebar'),
+      editSidebarList: document.getElementById('edit-sidebar-list')
+    };
+
+    // Initialization
+    function init() {
+      els.gridCells.style.gridTemplateColumns = `repeat(${GRID_SIZE}, ${CELL_SIZE}px)`;
+      els.gridCells.style.gridTemplateRows = `repeat(${GRID_SIZE}, ${CELL_SIZE}px)`;
+      els.importInput.value = DEMO_LEVEL_CODE;
+      
+      setupEventListeners();
+      buildGridCells();
+      loadPlayLevel(DEMO_LEVEL_CODE);
+      renderAll();
+    }
+
+    // --- DOM Builders ---
+
+    function buildGridCells() {
+      els.gridCells.innerHTML = '';
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const cell = document.createElement('div');
+          cell.id = `cell-${x}-${y}`;
+          cell.className = `border border-slate-200/50 w-[36px] h-[36px] bg-white shadow-[inset_0_1px_3px_rgba(0,0,0,0.05)]`;
+          els.gridCells.appendChild(cell);
+        }
+      }
+    }
+
+    function createBlockDOM(w, h, color, extraClass = "") {
+      const el = document.createElement('div');
+      el.className = `${color} shadow-lg border-2 border-white/80 rounded-sm cursor-grab active:cursor-grabbing hover:brightness-110 transition-filter duration-200 pointer-events-auto ${extraClass}`;
+      el.style.width = `${w * CELL_SIZE}px`;
+      el.style.height = `${h * CELL_SIZE}px`;
+      el.style.display = 'grid';
+      el.style.gridTemplateColumns = `repeat(${w}, 1fr)`;
+      el.style.gridTemplateRows = `repeat(${h}, 1fr)`;
+
+      for (let i = 0; i < w * h; i++) {
+        const inner = document.createElement('div');
+        inner.className = 'border border-white/20 pointer-events-none';
+        el.appendChild(inner);
+      }
+      return el;
+    }
+
+    // --- Render Loop ---
+
+    function renderAll() {
+      updateTabsUI();
+      renderInventory();
+      renderGridPatterns();
+      renderGridBlocks();
+      updateSuccessOverlay();
+      renderEditSidebar();
+    }
+
+    function updateTabsUI() {
+      if (state.activeTab === 'play') {
+        els.tabPlay.className = "flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors bg-white text-indigo-600 border-b-2 border-indigo-600";
+        els.tabEdit.className = "flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-100";
+        els.invDesc.textContent = "Available blocks. Placed blocks are removed from here.";
+        els.controlsPlay.classList.remove('hidden');
+        els.controlsPlay.classList.add('flex');
+        els.controlsEdit.classList.add('hidden');
+        els.controlsEdit.classList.remove('flex');
+        
+        els.editSidebar.classList.add('hidden');
+        els.editSidebar.classList.remove('flex');
+      } else {
+        els.tabEdit.className = "flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors bg-white text-indigo-600 border-b-2 border-indigo-600";
+        els.tabPlay.className = "flex-1 py-4 font-semibold text-sm flex items-center justify-center gap-2 transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-100";
+        els.invDesc.textContent = "Infinite supply. Click and drag to clone blocks.";
+        els.controlsEdit.classList.remove('hidden');
+        els.controlsEdit.classList.add('flex');
+        els.controlsPlay.classList.add('hidden');
+        els.controlsPlay.classList.remove('flex');
+        
+        els.editSidebar.classList.remove('hidden');
+        els.editSidebar.classList.add('flex');
+
+        if (els.exportInput.value) {
+          els.exportContainer.classList.remove('hidden');
+        } else {
+          els.exportContainer.classList.add('hidden');
+        }
+      }
+    }
+
+    function renderInventory() {
+      els.invContainer.innerHTML = '';
+      const items = state.activeTab === 'play' ? state.playInventory : BASE_BLOCKS;
+      
+      if (state.activeTab === 'play' && items.length === 0) {
+        els.invContainer.innerHTML = '<div class="w-full text-center text-slate-400 text-sm italic py-8 border-2 border-dashed border-slate-200 rounded-lg">No blocks left in inventory.</div>';
+        return;
+      }
+
+      items.forEach((block, idx) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'relative group';
+        const dom = createBlockDOM(block.w, block.h, block.color, 'group-hover:-translate-y-1');
+        
+        dom.addEventListener('mousedown', (e) => {
+          handleBlockPickup(e, block, 'inventory');
+        });
+        
+        wrapper.appendChild(dom);
+        els.invContainer.appendChild(wrapper);
+      });
+    }
+
+    function renderGridPatterns() {
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          const cell = document.getElementById(`cell-${x}-${y}`);
+          const disabled = state.activeTab === 'play' && state.playDisabledCells.has(`${x},${y}`);
+          if (disabled) {
+            cell.className = `border border-slate-200/50 w-[36px] h-[36px] bg-slate-700 disabled-pattern`;
+          } else {
+            cell.className = `border border-slate-200/50 w-[36px] h-[36px] bg-white shadow-[inset_0_1px_3px_rgba(0,0,0,0.05)]`;
+          }
+        }
+      }
+    }
+
+    function renderGridBlocks() {
+      els.gridBlocks.innerHTML = '';
+      const blocks = state.activeTab === 'play' ? state.playBlocks : state.editBlocks;
+      
+      blocks.forEach(block => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'absolute z-20 pointer-events-none';
+        
+        // ADDED +8 to fix visual offset relative to the 8px grid padding
+        wrapper.style.left = `${block.x * CELL_SIZE + 8}px`;
+        wrapper.style.top = `${block.y * CELL_SIZE + 8}px`;
+
+        const dom = createBlockDOM(block.w, block.h, block.color);
+        dom.addEventListener('mousedown', (e) => {
+          handleBlockPickup(e, block, 'grid');
+        });
+        
+        wrapper.appendChild(dom);
+        els.gridBlocks.appendChild(wrapper);
+      });
+    }
+
+    function updateSuccessOverlay() {
+      if (state.activeTab === 'play' && state.isSolved) {
+        els.overlay.classList.remove('hidden');
+        // brief timeout to allow display:block to apply before animating opacity
+        setTimeout(() => els.overlay.classList.replace('opacity-0', 'opacity-100'), 10);
+      } else {
+        els.overlay.classList.replace('opacity-100', 'opacity-0');
+        setTimeout(() => els.overlay.classList.add('hidden'), 300);
+      }
+    }
+
+    function updateFloatingBlock() {
+      els.floatingLayer.innerHTML = '';
+      if (state.draggedBlock) {
+        const dom = createBlockDOM(state.draggedBlock.w, state.draggedBlock.h, state.draggedBlock.color);
+        dom.className += " absolute drop-shadow-2xl";
+        dom.style.left = `${state.mousePos.x - state.draggedBlock.offsetX}px`;
+        dom.style.top = `${state.mousePos.y - state.draggedBlock.offsetY}px`;
+        els.floatingLayer.appendChild(dom);
+      }
+    }
+
+    function updateGhostIndicator() {
+      if (state.draggedBlock && state.snapPos.x !== null && state.snapPos.y !== null) {
+        els.ghost.classList.remove('hidden');
+        els.ghost.style.left = `${state.snapPos.x * CELL_SIZE + 8}px`; // +8 for p-[8px] of container
+        els.ghost.style.top = `${state.snapPos.y * CELL_SIZE + 8}px`;
+        els.ghost.style.width = `${state.draggedBlock.w * CELL_SIZE}px`;
+        els.ghost.style.height = `${state.draggedBlock.h * CELL_SIZE}px`;
+
+        const isValid = checkValidPlacement(state.snapPos.x, state.snapPos.y, state.draggedBlock.w, state.draggedBlock.h, state.draggedBlock.id);
+        if (isValid) {
+          els.ghost.className = "absolute border-2 pointer-events-none transition-all duration-75 ease-out z-10 border-green-500 bg-green-500/20";
+        } else {
+          els.ghost.className = "absolute border-2 pointer-events-none transition-all duration-75 ease-out z-10 border-red-500 bg-red-500/20";
+        }
+      } else {
+        els.ghost.classList.add('hidden');
+      }
+    }
+
+    function renderEditSidebar() {
+      els.editSidebarList.innerHTML = '';
+      if (state.activeTab !== 'edit') return;
+
+      if (state.editBlocks.length === 0) {
+        els.editSidebarList.innerHTML = '<div class="text-center text-slate-400 text-sm italic py-8 border-2 border-dashed border-slate-200 rounded-lg">Place blocks on grid to configure them.</div>';
+        return;
+      }
+
+      state.editBlocks.forEach((b, idx) => {
+        const area = b.w * b.h;
+        let optionsHTML = '';
+
+        const baseDef = BASE_BLOCKS.find(x => x.baseType === b.baseType);
+        const defaultW = baseDef ? baseDef.w : b.w;
+        const defaultH = baseDef ? baseDef.h : b.h;
+
+        // Initialize if not set
+        if (!b.startingW) b.startingW = defaultW;
+        if (!b.startingH) b.startingH = defaultH;
+
+        for (let h = 1; h <= area; h++) {
+          if (area % h === 0) {
+            const w = area / h;
+            const isSelected = (w === b.startingW && h === b.startingH) ? 'selected' : '';
+            optionsHTML += `<option value="${w},${h}" ${isSelected}>${w}x${h}</option>`;
+          }
+        }
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between p-3 bg-white border border-slate-200 rounded-lg shadow-sm';
+        
+        // Generate initial mini cells
+        let initialMiniCells = '';
+        for(let i=0; i < (b.startingW * b.startingH); i++) {
+          initialMiniCells += '<div class="border border-white/30"></div>';
+        }
+
+        row.innerHTML = `
+          <div class="flex items-center gap-3">
+            <div class="mini-visual-container w-12 h-12 flex items-center justify-center bg-slate-100 rounded border border-slate-200 flex-shrink-0">
+              <div class="shadow-sm rounded-[1px] ${b.color} transition-all duration-200"
+                   style="width: ${b.startingW * 8}px; height: ${b.startingH * 8}px; display: grid; grid-template-columns: repeat(${b.startingW}, 1fr); grid-template-rows: repeat(${b.startingH}, 1fr);">
+                ${initialMiniCells}
+              </div>
+            </div>
+            <div class="text-sm font-medium text-slate-700 flex flex-col">
+              <span>Block ${idx + 1}</span>
+              <span class="text-[11px] text-slate-400 font-normal leading-tight">Placed: ${b.w}x${b.h}</span>
+            </div>
+          </div>
+          <select class="shape-select text-sm border border-slate-300 rounded-md bg-slate-50 px-2 py-1 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 cursor-pointer font-medium text-slate-700">
+            ${optionsHTML}
+          </select>
+        `;
+
+        const selectEl = row.querySelector('.shape-select');
+        const visualContainer = row.querySelector('.mini-visual-container');
+
+        selectEl.addEventListener('change', (e) => {
+          const [w, h] = e.target.value.split(',').map(Number);
+          b.startingW = w;
+          b.startingH = h;
+          
+          // Update the mini visual dynamically
+          let newMiniCells = '';
+          for(let i=0; i < (w * h); i++) {
+            newMiniCells += '<div class="border border-white/30"></div>';
+          }
+          visualContainer.innerHTML = `
+            <div class="shadow-sm rounded-[1px] ${b.color} transition-all duration-200"
+                 style="width: ${w * 8}px; height: ${h * 8}px; display: grid; grid-template-columns: repeat(${w}, 1fr); grid-template-rows: repeat(${h}, 1fr);">
+              ${newMiniCells}
+            </div>
+          `;
+
+          // Auto-update export code if it's already generated
+          if (els.exportInput.value) {
+            exportLevel(false); 
+          }
+        });
+
+        els.editSidebarList.appendChild(row);
+      });
+    }
+
+    // --- Core Logic ---
+
+    function handleBlockPickup(e, block, source) {
+      if (e.button !== 0) return; // Left click only
+      e.stopPropagation();
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+
+      let blockToDrag = { ...block };
+
+      if (source === 'inventory' && state.activeTab === 'edit') {
+        blockToDrag = { ...block, id: Math.random().toString(36).substring(2) };
+      } else {
+        if (source === 'grid') {
+          if (state.activeTab === 'play') {
+            state.playBlocks = state.playBlocks.filter(b => b.id !== block.id);
+          } else {
+            state.editBlocks = state.editBlocks.filter(b => b.id !== block.id);
+          }
+        } else if (source === 'inventory') {
+          state.playInventory = state.playInventory.filter(b => b.id !== block.id);
+        }
+      }
+
+      state.draggedBlock = {
+        ...blockToDrag,
+        source,
+        origX: block.x,
+        origY: block.y,
+        origW: block.w || blockToDrag.w,
+        origH: block.h || blockToDrag.h,
+        offsetX,
+        offsetY
+      };
+      
+      state.isSolved = false;
+      state.mousePos = { x: e.clientX, y: e.clientY }; // init position
+      
+      renderAll();
+      updateFloatingBlock();
+    }
+
+    function checkValidPlacement(x, y, w, h, blockIdToIgnore) {
+      if (x < 0 || y < 0 || x + w > GRID_SIZE || y + h > GRID_SIZE) return false;
+
+      const currentBlocks = state.activeTab === 'play' ? state.playBlocks : state.editBlocks;
+      const disabled = state.activeTab === 'play' ? state.playDisabledCells : new Set();
+
+      for (let i = 0; i < w; i++) {
+        for (let j = 0; j < h; j++) {
+          const cx = x + i;
+          const cy = y + j;
+
+          if (disabled.has(`${cx},${cy}`)) return false;
+
+          for (const b of currentBlocks) {
+            if (b.id !== blockIdToIgnore) {
+              if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) {
+                return false;
+              }
+            }
+          }
+        }
+      }
+      return true;
+    }
+
+    function returnToSource(block, droppedOnGrid) {
+      if (state.activeTab === 'play') {
+        if (block.source === 'inventory' || !droppedOnGrid) {
+          // Send to inventory. Look up initial state to reset squashing/rotation.
+          const initial = state.playInitialInventory.find(b => b.id === block.id);
+          if (initial) {
+            state.playInventory.push(JSON.parse(JSON.stringify(initial)));
+          } else {
+            state.playInventory.push({ ...block, w: block.origW, h: block.origH });
+          }
+        } else {
+          // Source was grid, dropped on grid in an invalid location -> snap back
+          state.playBlocks.push({ ...block, x: block.origX, y: block.origY, w: block.origW, h: block.origH });
+        }
+      } else {
+        // Edit Mode
+        if (block.source === 'grid' && droppedOnGrid) {
+          // Snap back to grid location
+          state.editBlocks.push({ ...block, x: block.origX, y: block.origY, w: block.origW, h: block.origH });
+        }
+        // If !droppedOnGrid, it simply vanishes/deletes.
+      }
+    }
+
+    function compressDraggedBlock() {
+      if (state.draggedBlock && state.draggedBlock.h > 1) {
+        const area = state.draggedBlock.w * state.draggedBlock.h;
+        let newH = state.draggedBlock.h - 1;
+        while (newH > 0) {
+          if (area % newH === 0) {
+            state.draggedBlock.w = area / newH;
+            state.draggedBlock.h = newH;
+            break;
+          }
+          newH--;
+        }
+        updateFloatingBlock();
+        updateGhostIndicator();
+      }
+    }
+
+    function checkWinCondition() {
+      if (state.playInventory.length > 0) return;
+      
+      const totalCells = 100;
+      const playableCells = totalCells - state.playDisabledCells.size;
+      const filledArea = state.playBlocks.reduce((sum, b) => sum + (b.w * b.h), 0);
+      
+      if (filledArea === playableCells) {
+        state.isSolved = true;
+      }
+    }
+
+    // --- Actions ---
+
+    function loadPlayLevel(code) {
+      try {
+        const parts = code.trim().split('|');
+        if (parts.length !== 2) throw new Error();
+        const mapStr = parts[0];
+        const blockStr = parts[1];
+        
+        if (mapStr.length !== 100) throw new Error();
+
+        const disabled = new Set();
+        for (let i = 0; i < 100; i++) {
+          if (mapStr[i] === '0') {
+            const x = i % GRID_SIZE;
+            const y = Math.floor(i / GRID_SIZE);
+            disabled.add(`${x},${y}`);
+          }
+        }
+        state.playDisabledCells = disabled;
+
+        const types = blockStr.split(',');
+        const newInventory = types.map(t => {
+          // Parse possible shape overrides encoded by the editor
+          const bParts = t.split(':');
+          const baseType = bParts[0];
+          const customW = bParts[1] ? parseInt(bParts[1]) : undefined;
+          const customH = bParts[2] ? parseInt(bParts[2]) : undefined;
+
+          const base = BASE_BLOCKS.find(b => b.baseType === baseType);
+          if (!base) return null;
+
+          return { 
+            ...base, 
+            id: Math.random().toString(36).substring(2),
+            w: customW !== undefined ? customW : base.w,
+            h: customH !== undefined ? customH : base.h
+          };
+        }).filter(Boolean);
+
+        state.playInventory = newInventory;
+        // Deep copy
+        state.playInitialInventory = JSON.parse(JSON.stringify(newInventory));
+        state.playBlocks = [];
+        state.isSolved = false;
+        
+        showNotification('Level loaded successfully!');
+        renderAll();
+      } catch (e) {
+        showNotification('Error: Invalid level code format.');
+      }
+    }
+
+    function exportLevel(notify = true) {
+      if (state.editBlocks.length === 0) {
+        if (notify) showNotification("Place blocks on the grid first to export a level!");
+        return;
+      }
+
+      const grid = Array(100).fill('0');
+      state.editBlocks.forEach(b => {
+        for (let i = 0; i < b.w; i++) {
+          for (let j = 0; j < b.h; j++) {
+            grid[(b.y + j) * GRID_SIZE + (b.x + i)] = '1';
+          }
+        }
+      });
+      const mapStr = grid.join('');
+      
+      const blockStrArr = state.editBlocks.map(b => {
+        return `${b.baseType}:${b.startingW || b.w}:${b.startingH || b.h}`;
+      });
+      
+      const code = `${mapStr}|${blockStrArr.join(',')}`;
+      
+      els.exportInput.value = code;
+      renderAll(); 
+      if (notify) showNotification('Level code generated!');
+    }
+
+    function resetCurrentLevel() {
+      if (state.activeTab === 'play') {
+        state.playInventory = JSON.parse(JSON.stringify(state.playInitialInventory));
+        state.playBlocks = [];
+        state.isSolved = false;
+      } else {
+        state.editBlocks = [];
+        els.exportInput.value = '';
+      }
+      renderAll();
+    }
+
+    let toastTimeout;
+    function showNotification(msg) {
+      els.toastMsg.textContent = msg;
+      els.toast.classList.replace('opacity-0', 'opacity-100');
+      els.toast.classList.replace('-translate-y-4', 'translate-y-0');
+      
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        els.toast.classList.replace('opacity-100', 'opacity-0');
+        els.toast.classList.replace('translate-y-0', '-translate-y-4');
+      }, 3000);
+    }
+
+    function copyToClipboard() {
+      const text = els.exportInput.value;
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => showNotification('Copied to clipboard!'));
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        try {
+          document.execCommand('copy');
+          showNotification('Copied to clipboard!');
+        } catch (err) {
+          showNotification('Failed to copy');
+        }
+        document.body.removeChild(textArea);
+      }
+    }
+
+    // --- Event Listeners ---
+
+    function setupEventListeners() {
+      // Tabs
+      els.tabPlay.addEventListener('click', () => { state.activeTab = 'play'; renderAll(); });
+      els.tabEdit.addEventListener('click', () => { state.activeTab = 'edit'; renderAll(); });
+
+      // Buttons
+      document.getElementById('btn-load').addEventListener('click', () => loadPlayLevel(els.importInput.value));
+      document.getElementById('btn-reset-play').addEventListener('click', resetCurrentLevel);
+      document.getElementById('btn-generate').addEventListener('click', () => exportLevel(true));
+      document.getElementById('btn-copy').addEventListener('click', copyToClipboard);
+      document.getElementById('btn-reset-edit').addEventListener('click', resetCurrentLevel);
+      document.getElementById('btn-play-again').addEventListener('click', resetCurrentLevel);
+
+      // Drag and Drop Window Events
+      window.addEventListener('pointermove', (e) => {
+        state.mousePos = { x: e.clientX, y: e.clientY };
+        
+        if (state.draggedBlock) {
+          updateFloatingBlock();
+
+          let sx = null, sy = null;
+          const rect = els.gridContainer.getBoundingClientRect();
+          
+          if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            // Subtract 8 to account for p-[8px] of grid container padding
+            const blockLeftRelative = e.clientX - state.draggedBlock.offsetX - rect.left - 8;
+            const blockTopRelative = e.clientY - state.draggedBlock.offsetY - rect.top - 8;
+            sx = Math.round(blockLeftRelative / CELL_SIZE);
+            sy = Math.round(blockTopRelative / CELL_SIZE);
+          }
+          state.snapPos = { x: sx, y: sy };
+          updateGhostIndicator();
+        }
+      });
+
+      window.addEventListener('pointerup', (e) => {
+        if (e.button !== 0 || !state.draggedBlock) return;
+        
+        const db = state.draggedBlock;
+        let droppedOnGrid = false;
+        let cellX = 0, cellY = 0;
+
+        const rect = els.gridContainer.getBoundingClientRect();
+        if (e.clientX >= rect.left - 50 && e.clientX <= rect.right + 50 && e.clientY >= rect.top - 50 && e.clientY <= rect.bottom + 50) {
+          droppedOnGrid = true;
+          // Subtract 8 to account for p-[8px] of grid container padding
+          const blockLeftRelative = e.clientX - db.offsetX - rect.left - 8;
+          const blockTopRelative = e.clientY - db.offsetY - rect.top - 8;
+          cellX = Math.round(blockLeftRelative / CELL_SIZE);
+          cellY = Math.round(blockTopRelative / CELL_SIZE);
+        }
+
+        if (droppedOnGrid) {
+          const isValid = checkValidPlacement(cellX, cellY, db.w, db.h, db.id);
+          if (isValid) {
+            const newBlock = { ...db, x: cellX, y: cellY };
+            if (state.activeTab === 'play') {
+              state.playBlocks.push(newBlock);
+              checkWinCondition();
+            } else {
+              if (!newBlock.startingW) {
+                const baseDef = BASE_BLOCKS.find(x => x.baseType === newBlock.baseType);
+                newBlock.startingW = baseDef ? baseDef.w : newBlock.w;
+                newBlock.startingH = baseDef ? baseDef.h : newBlock.h;
+              }
+              state.editBlocks.push(newBlock);
+            }
+            state.draggedBlock = null;
+            state.snapPos = { x: null, y: null };
+            updateFloatingBlock();
+            updateGhostIndicator();
+            renderAll();
+            return;
+          }
+        }
+
+        returnToSource(db, droppedOnGrid);
+        state.draggedBlock = null;
+        state.snapPos = { x: null, y: null };
+        updateFloatingBlock();
+        updateGhostIndicator();
+        renderAll();
+      });
+
+      window.addEventListener('mousedown', (e) => {
+        if (state.draggedBlock) {
+          if (e.button === 2) {
+            e.preventDefault();
+            const w = state.draggedBlock.w;
+            state.draggedBlock.w = state.draggedBlock.h;
+            state.draggedBlock.h = w;
+            updateFloatingBlock();
+            updateGhostIndicator();
+          } else if (e.button === 1) { // Middle click to squash
+            e.preventDefault();
+            compressDraggedBlock();
+          }
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (state.draggedBlock) {
+          if (e.code === 'Space') {
+            e.preventDefault();
+            const w = state.draggedBlock.w;
+            state.draggedBlock.w = state.draggedBlock.h;
+            state.draggedBlock.h = w;
+            updateFloatingBlock();
+            updateGhostIndicator();
+          } else if (e.code === 'KeyC') { // C key to squash
+            e.preventDefault();
+            compressDraggedBlock();
+          }
+        }
+      });
+
+      window.addEventListener('contextmenu', (e) => {
+        e.preventDefault(); 
+      });
+    }
+
+    // Start App
+    init();
+
+  </script>
+</body>
+</html>
